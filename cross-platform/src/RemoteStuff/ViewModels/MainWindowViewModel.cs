@@ -105,9 +105,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasSavedWorkspaces));
     }
 
-    /// <summary>Guards profile launches triggered while building a workspace
-    /// template so those tabs land in the workspace being built instead of each
-    /// spawning its own dedicated workspace.</summary>
+    /// <summary>Guards profile launches while rebuilding or duplicating tabs so
+    /// they stay in the current workspace instead of opening a dedicated one.</summary>
     private bool _suppressWorkspaceRouting;
 
     /// <summary>When a launcher profile recreates its template, the primary connection
@@ -1919,7 +1918,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (snap is null) return;
 
         var before = Tabs.Count;
-        RecreateTab(snap);
+        var wasSuppressingWorkspaceRouting = _suppressWorkspaceRouting;
+        _suppressWorkspaceRouting = true;
+        try { RecreateTab(snap); }
+        finally { _suppressWorkspaceRouting = wasSuppressingWorkspaceRouting; }
         var newTabs = new List<TabViewModel>();
         for (var i = before; i < Tabs.Count; i++)
         {
