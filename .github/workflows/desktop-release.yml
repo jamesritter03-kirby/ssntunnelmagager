@@ -111,6 +111,11 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
       - name: Install Linux packaging deps
         if: matrix.rid == 'linux-x64'
         run: sudo apt-get update && sudo apt-get install -y squashfs-tools
@@ -132,6 +137,16 @@ jobs:
           PUB_DIR="pub/$RID"
           OUT_DIR="releases"
           mkdir -p "$OUT_DIR"
+
+          # Keep the existing feed and latest full package before packing.
+          FEED_DIR="$RUNNER_TEMP/desktop-feed-$RID"
+          mkdir -p "$FEED_DIR"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "releases.$RID.json" --pattern "RELEASES-$RID" --dir "$FEED_DIR"
+          test -s "$FEED_DIR/releases.$RID.json"
+          test -s "$FEED_DIR/RELEASES-$RID"
+          vpk download github -o "$OUT_DIR" -c "$RID" \
+            --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN"
 
           echo "==> Publishing $RID @ $VERSION"
           dotnet publish src/RemoteStuff/RemoteStuff.csproj \
@@ -161,20 +176,50 @@ jobs:
           echo "==> Packaging $RID"
           vpk "${ARGS[@]}"
 
+          # vpk downloads only the latest package, not the historical feed.
+          # Merge its newly generated entries with the live feed before upload.
+          python - "$FEED_DIR" "$OUT_DIR" "$RID" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          old_dir, new_dir, rid = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+          name = f"releases.{rid}.json"
+          old = json.loads((old_dir / name).read_text(encoding="utf-8-sig"))
+          new_path = new_dir / name
+          new = json.loads(new_path.read_text(encoding="utf-8-sig"))
+          seen = {asset["FileName"] for asset in new["Assets"]}
+          new["Assets"].extend(asset for asset in old["Assets"] if asset["FileName"] not in seen)
+          new_path.write_text(json.dumps(new, separators=(",", ":")), encoding="utf-8")
+
+          name = f"RELEASES-{rid}"
+          old_lines = (old_dir / name).read_text(encoding="utf-8-sig").splitlines()
+          new_path = new_dir / name
+          new_lines = new_path.read_text(encoding="utf-8-sig").splitlines()
+          seen_lines = set(old_lines)
+          new_path.write_text("\n".join(old_lines + [line for line in new_lines if line not in seen_lines]) + "\n", encoding="utf-8")
+          PY
+
           echo "==> Uploading $RID assets to $RELEASE_TAG"
           # All matrix jobs upload to the same release in parallel, so the
           # GitHub release API can transiently return 422/5xx when two jobs
           # touch it at once. Retry with backoff instead of failing the job.
-          attempt=1
-          max_attempts=5
-          until gh release upload "$RELEASE_TAG" "$OUT_DIR"/* \
-                  --repo "$GITHUB_REPOSITORY" --clobber; do
-            if [[ "$attempt" -ge "$max_attempts" ]]; then
-              echo "Upload failed after $attempt attempts." >&2
-              exit 1
-            fi
-            echo "Upload attempt $attempt failed; retrying in $((attempt * 10))s..." >&2
-            sleep $((attempt * 10))
-            attempt=$((attempt + 1))
-          done
+          upload() {
+            local attempt=1
+            until gh release upload "$RELEASE_TAG" "$@" --repo "$GITHUB_REPOSITORY" --clobber; do
+              if [[ "$attempt" -ge 5 ]]; then
+                echo "Upload failed after $attempt attempts." >&2
+                return 1
+              fi
+              echo "Upload attempt $attempt failed; retrying in $((attempt * 10))s..." >&2
+              sleep $((attempt * 10))
+              attempt=$((attempt + 1))
+            done
+          }
+          shopt -s nullglob
+          packages=("$OUT_DIR"/*"$VERSION"* "$OUT_DIR"/*"$RID"-Setup.* \
+                    "$OUT_DIR"/*"$RID"-Portable.zip "$OUT_DIR"/*"$RID".AppImage)
+          test -s "$OUT_DIR/$PACK_ID-$VERSION-$RID-full.nupkg"
+          upload "${packages[@]}"
+          upload "$OUT_DIR/assets.$RID.json" "$OUT_DIR/RELEASES-$RID" "$OUT_DIR/releases.$RID.json"
 

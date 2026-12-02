@@ -438,21 +438,23 @@ public sealed class TerminalControl : Control
 
     private void MaybeAutoTypePassword()
     {
-        if (string.IsNullOrEmpty(_autoPassword) || _autoPwSent >= 3) return;
-        var line = _emu.CurrentLineText().TrimEnd();
-        var lower = line.ToLowerInvariant();
-        if (!(lower.EndsWith("password:") || lower.EndsWith("password: ") || lower.Contains("password for")))
-            return;
+        var password = _autoPassword;
+        if (string.IsNullOrEmpty(password) || _autoPwSent >= 3) return;
+        var line = _emu.CurrentLineText().Trim();
+        if (!PasswordPrompt.IsAuthentication(line)) return;
         // Only respond once per distinct prompt line (ssh re-prompts on failure).
         if (line == _lastPromptSeen) return;
         _lastPromptSeen = line;
         _autoPwSent++;
+        var sessionId = _sessionId;
         // This runs on the PTY reader thread; DispatcherTimer must only be used on
         // the UI thread, so marshal there before scheduling the delayed send.
         Dispatcher.UIThread.Post(() =>
             DispatcherTimer.RunOnce(() =>
             {
-                if (_running) Send(Encoding.UTF8.GetBytes(_autoPassword + "\n"));
+                if (_running && _sessionId == sessionId && _autoPassword == password
+                    && _emu.CurrentLineText().Trim() == line)
+                    Send(Encoding.UTF8.GetBytes(password + "\n"));
             }, TimeSpan.FromMilliseconds(120)));
     }
 

@@ -28,6 +28,10 @@ A cross-platform rebuild of the macOS **Remote Stuff** SSH tunnel manager, writt
   connect timeout, host-key policy, remote command, run-on-connect, extra ssh options,
   favourites and groups.
 
+Saved-password auto-fill recognizes SSH and sudo authentication prompts only.
+New, current, and confirmation password prompts (including installer setup) require
+manual entry; a pending auto-fill is discarded if the prompt or session changes.
+
 The embedded terminal currently targets **macOS and Linux** (via `forkpty`). Windows
 runs the UI and profile management today; a ConPTY terminal backend is the planned
 follow-up.
@@ -45,6 +49,12 @@ dotnet run --project src/RemoteStuff/RemoteStuff.csproj
 ```
 
 Or open `cross-platform/RemoteStuff.slnx` in your IDE.
+
+Run the password auto-fill regression checks with:
+
+```bash
+dotnet run --project tools/PasswordPromptTest/PasswordPromptTest.csproj
+```
 
 Profiles are stored per-user under the platform app-data directory, e.g.
 `~/.config/RemoteStuff/profiles.json` (macOS/Linux).
@@ -79,6 +89,9 @@ release and does not interfere with it.
 > `dotnet run` or `bin/Debug`), so development is unaffected.
 
 ### Build & publish an update
+
+For the password auto-fill fix, see the
+[build/publish handoff](../PASSWORD-AUTOFILL-HANDOFF.md).
 
 Bump `<Version>` in `src/RemoteStuff/RemoteStuff.csproj`, then:
 

@@ -44,6 +44,8 @@ credentials and the `releases/` staging folder stay machine-local (the mandatory
 - The update check just downloads a small JSON feed (e.g. `releases.win-x64.json`) and
   compares the highest version to what's installed. It is a version comparison, **not** a
   scan — so the number of old versions on the release does **not** slow detection.
+- The GitHub Actions desktop release workflow downloads the latest full package for
+  delta generation and merges the existing feed history before uploading new feeds.
 
 ## The #1 gotcha: bump the version
 
@@ -115,6 +117,10 @@ Remove-Item Env:GH_TOKEN
 > **Skipping step 1 corrupts the feed.** Without the download, `vpk` regenerates a
 > `releases.win-x64.json` that omits the versions it never saw locally, and the upload
 > clobbers the live feed — losing recent releases and their delta chain.
+> Downloading alone fetches only the latest full package, not the historical feed:
+> the local `releases/` folder must also contain the other historical packages, or
+> the regenerated feed must be merged with the live feed before uploading. The
+> GitHub Actions workflow performs this merge automatically.
 
 > `vpk pack` natively on Windows already targets Windows. The `[win]` directive is only
 > needed when **cross-building** a Windows package from macOS.
